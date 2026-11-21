@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use App\Support\CashDenominations;
 use App\Support\StockLedger;
+use App\Support\RevenueReportDate;
+use App\Support\SalesReportDate;
 
 class StaffController extends Controller
 {
@@ -19,7 +21,7 @@ class StaffController extends Controller
     {
         $user = $request->user();
         $this->ensureCashier($user);
-        $date = Carbon::now('Asia/Jakarta')->toDateString();
+        $date = RevenueReportDate::currentDate((string) $user->id, $this->userStoreId($user));
         $locked = $this->isRevenueLocked($user);
         $expected = $locked ? $this->salesTotalForUser($user, $date) : null;
         $entered = $request->input('amount');
@@ -30,7 +32,8 @@ class StaffController extends Controller
             'locked' => $locked,
             'matches' => !$locked || ($hasEnteredAmount && $this->moneyEquals($entered, (float) $expected)),
             'exists' => tb_daily_revenues::where('user_id', $user->id)
-                ->whereDate('date', $date)
+                ->fromSub(RevenueReportDate::query(), 'daily_revenues')
+                ->where('report_date', $date)
                 ->exists(),
         ]);
     }
@@ -53,7 +56,7 @@ class StaffController extends Controller
             'denominations' => ['nullable', 'array'],
         ]), ['amount.required' => 'Total pendapatan wajib diisi.']);
 
-        $date = Carbon::now('Asia/Jakarta')->toDateString();
+        $date = RevenueReportDate::currentDate((string) $user->id, $this->userStoreId($user));
         $hasDenominationInput = trim((string) ($data['denominations_payload'] ?? '')) !== ''
             || is_array($data['denominations'] ?? null);
         if (!$simple && !$hasDenominationInput) {
@@ -196,8 +199,8 @@ class StaffController extends Controller
         $hasOutgoingCreatedBy = Schema::hasColumn('tb_outgoing_goods', 'created_by');
         $hasInvoice = Schema::hasColumn('tb_sells', 'no_invoice');
 
-        $query = DB::table('tb_sells as s')
-            ->whereDate('s.date', $date)
+        $query = DB::query()->fromSub(SalesReportDate::query(), 's')
+            ->where('s.report_date', $date)
             ->when($hasSellDeleted, fn ($q) => $q->whereNull('s.deleted_at'))
             ->when($this->userStoreId($user), fn ($q, $storeId) => $q->where('s.store_id', $storeId));
 

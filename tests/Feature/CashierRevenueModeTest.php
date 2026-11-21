@@ -150,6 +150,63 @@ class CashierRevenueModeTest extends TestCase
         $this->getJson('/check-daily-revenue?amount=0')->assertOk()->assertJsonPath('matches', false);
     }
 
+    private function overnightShift(?string $checkedOut): void
+    {
+        DB::statement('CREATE TABLE attendances (id INTEGER PRIMARY KEY, user_id TEXT, store_id INTEGER, checked_in_at TEXT, checked_out_at TEXT)');
+        DB::statement('ALTER TABLE tb_sells ADD COLUMN created_at TEXT');
+        DB::table('attendances')->insert(['user_id' => 'cashier', 'store_id' => 1,
+            'checked_in_at' => '2026-10-31 09:00:00', 'checked_out_at' => $checkedOut]);
+        DB::table('tb_sells')->where('id', 1)->update(['date' => '2026-10-31', 'created_at' => '2026-10-31 10:00:00']);
+        DB::table('tb_sells')->insert(['id' => 2, 'store_id' => 1, 'date' => '2026-11-01',
+            'created_at' => '2026-10-31 18:00:00', 'created_by' => 'cashier', 'total_price' => 25000, 'no_invoice' => 'INV-NIGHT']);
+        DB::table('tb_outgoing_goods')->insert(['id' => 2, 'sell_id' => 2,
+            'created_by' => 'cashier', 'recorded_by' => 'Kasir', 'quantity_out' => 1]);
+        Carbon::setTestNow(Carbon::parse('2026-11-01 02:05:00', 'Asia/Jakarta'));
+        $this->mode(true, true);
+    }
+
+    public function test_overnight_logout_validates_and_saves_the_clock_in_date(): void
+    {
+        $this->overnightShift(null);
+        $this->getJson('/check-daily-revenue?amount=150000')->assertOk()
+            ->assertJsonPath('date', '2026-10-31')->assertJsonPath('matches', true);
+        $this->post('/staff/logout-revenue', ['amount' => 150000])->assertRedirect('/login');
+        $this->assertSame('2026-10-31', DB::table('daily_revenues')->value('date'));
+    }
+
+    public function test_settlement_after_clock_out_still_uses_the_overnight_shift_date(): void
+    {
+        $this->overnightShift('2026-10-31 19:00:00');
+        $this->getJson('/check-daily-revenue?amount=25000')->assertOk()
+            ->assertJsonPath('date', '2026-10-31')->assertJsonPath('matches', false);
+        $this->post('/staff/logout-revenue', ['amount' => 150000])->assertRedirect('/login');
+        $this->assertSame('2026-10-31', DB::table('daily_revenues')->value('date'));
+    }
+
+    public function test_next_shift_settlement_does_not_include_the_previous_night(): void
+    {
+        $this->overnightShift('2026-10-31 19:00:00');
+        DB::table('attendances')->insert(['user_id' => 'cashier', 'store_id' => 1,
+            'checked_in_at' => '2026-11-01 09:00:00', 'checked_out_at' => null]);
+        DB::table('tb_sells')->insert(['id' => 3, 'store_id' => 1, 'date' => '2026-11-01',
+            'created_at' => '2026-11-01 09:30:00', 'created_by' => 'cashier', 'total_price' => 50000, 'no_invoice' => 'INV-NEXT']);
+        DB::table('tb_outgoing_goods')->insert(['id' => 3, 'sell_id' => 3,
+            'created_by' => 'cashier', 'recorded_by' => 'Kasir', 'quantity_out' => 1]);
+        Carbon::setTestNow(Carbon::parse('2026-11-01 17:00:00', 'Asia/Jakarta'));
+        $this->getJson('/check-daily-revenue?amount=50000')->assertOk()
+            ->assertJsonPath('date', '2026-11-01')->assertJsonPath('matches', true);
+        $this->post('/staff/logout-revenue', ['amount' => 50000])->assertRedirect('/login');
+        $this->assertSame('2026-11-01', DB::table('daily_revenues')->value('date'));
+    }
+
+    public function test_old_closed_shift_is_not_reused_for_settlement_on_a_later_day(): void
+    {
+        $this->overnightShift('2026-10-31 19:00:00');
+        Carbon::setTestNow(Carbon::parse('2026-11-02 10:00:00', 'Asia/Jakarta'));
+        $this->getJson('/check-daily-revenue?amount=0')->assertOk()
+            ->assertJsonPath('date', '2026-11-02')->assertJsonPath('matches', true);
+    }
+
     public function test_direct_logout_cannot_skip_required_breakdown(): void
     {
         $this->mode(false, false);

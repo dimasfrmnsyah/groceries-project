@@ -18,7 +18,7 @@ class CashierReportQrisTest extends TestCase
         ], 'sync.enabled' => false]);
         foreach ([
             'CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, store_id INTEGER, roles TEXT, deleted_at TEXT)',
-            'CREATE TABLE daily_revenues (id INTEGER PRIMARY KEY, user_id TEXT, store_id INTEGER, date TEXT, amount NUMERIC, qr NUMERIC, pengeluaran NUMERIC, denominations TEXT, deleted_at TEXT)',
+            'CREATE TABLE daily_revenues (id INTEGER PRIMARY KEY, user_id TEXT, store_id INTEGER, date TEXT, amount NUMERIC, qr NUMERIC, pengeluaran NUMERIC, denominations TEXT, created_at TEXT, deleted_at TEXT)',
             'CREATE TABLE tb_sells (id INTEGER PRIMARY KEY, created_by TEXT, store_id INTEGER, date TEXT, created_at TEXT, total_price NUMERIC, payment_method TEXT, no_invoice TEXT, deleted_at TEXT)',
             'CREATE TABLE tb_outgoing_goods (id INTEGER PRIMARY KEY, sell_id INTEGER, created_by TEXT, recorded_by TEXT, store_id INTEGER, date TEXT, quantity_out INTEGER, uuid TEXT, product_id INTEGER, discount NUMERIC, description TEXT, created_at TEXT, deleted_at TEXT)',
             'CREATE TABLE tb_products (id INTEGER PRIMARY KEY, product_name TEXT, selling_price NUMERIC, deleted_at TEXT)',
@@ -50,6 +50,81 @@ class CashierReportQrisTest extends TestCase
     private function report(): array
     {
         return app(ReportController::class)->detail(Request::create('/report/detail/1'), 1)->getData();
+    }
+
+    private function overnightSettlement(): void
+    {
+        DB::table('attendances')->insert(['user_id' => 'cashier', 'store_id' => 1,
+            'checked_in_at' => '2026-10-31 09:00:00', 'checked_out_at' => '2026-10-31 19:00:00']);
+        DB::table('daily_revenues')->where('id', 1)->update(['date' => '2026-11-01',
+            'created_at' => '2026-10-31 19:05:00', 'amount' => 40000]);
+        $this->sale(1, overrides: ['date' => '2026-10-31', 'created_at' => '2026-10-31 10:00:00']);
+        $this->sale(2, overrides: ['date' => '2026-11-01', 'created_at' => '2026-10-31 18:00:00']);
+        $this->sale(3, overrides: ['date' => '2026-11-01', 'created_at' => '2026-11-01 09:00:00']);
+    }
+
+    public function test_old_overnight_settlement_detail_includes_both_sides_of_midnight(): void
+    {
+        $this->overnightSettlement();
+        $data = $this->report();
+        $this->assertSame(40000.0, $data['qrisTotal']);
+        $this->assertSame('2026-10-31', $data['reportDate'] ?? $data['revenue']->date);
+        $response = app(ReportController::class)->detailData(Request::create('/report/detail/1/data'), 1);
+        $this->assertSame([1, 2], array_column($response->getData(true)['data'], 'sell_id'));
+        $this->assertSame('2026-11-01', DB::table('daily_revenues')->value('date'));
+    }
+
+    public function test_report_list_groups_overnight_sales_and_settlement_on_clock_in_day(): void
+    {
+        $this->overnightSettlement();
+        DB::statement('CREATE TABLE tb_stores (id INTEGER PRIMARY KEY, store_name TEXT, deleted_at TEXT)');
+        DB::table('tb_stores')->insert(['id' => 1, 'store_name' => 'Toko']);
+        foreach (['2026-10-31' => 40000, '2026-11-01' => 20000] as $date => $omset) {
+            $request = Request::create('/report/data', 'GET', ['store' => 1, 'date_from' => $date, 'date_to' => $date]);
+            $rows = app(ReportController::class)->indexData($request)->getData(true)['data'];
+            $this->assertCount(1, $rows);
+            $this->assertSame($date, $rows[0]['date']);
+            $this->assertEquals($omset, $rows[0]['omset']);
+            $this->assertEquals($date === '2026-10-31' ? 40000 : 0, $rows[0]['amount']);
+        }
+    }
+
+    public function test_historical_settlement_date_requires_matching_user_and_store(): void
+    {
+        $this->overnightSettlement();
+        DB::table('attendances')->update(['user_id' => 'other']);
+        $this->assertSame('2026-11-01', $this->report()['reportDate']);
+        DB::table('attendances')->update(['user_id' => 'cashier', 'store_id' => 2]);
+        $this->assertSame('2026-11-01', $this->report()['reportDate']);
+    }
+
+    public function test_settlement_without_timestamp_or_attendance_keeps_its_stored_date(): void
+    {
+        $this->overnightSettlement();
+        DB::table('daily_revenues')->update(['created_at' => null]);
+        $this->assertSame('2026-11-01', $this->report()['reportDate']);
+        DB::table('daily_revenues')->update(['created_at' => '2026-10-31 19:05:00']);
+        DB::statement('DROP TABLE attendances');
+        $this->assertSame('2026-11-01', $this->report()['reportDate']);
+    }
+
+    public function test_explicitly_backdated_settlement_is_not_reassigned(): void
+    {
+        $this->overnightSettlement();
+        DB::table('daily_revenues')->update(['date' => '2026-10-30']);
+        $this->assertSame('2026-10-30', $this->report()['reportDate']);
+    }
+
+    public function test_next_shift_detail_does_not_pick_up_the_previous_night(): void
+    {
+        $this->overnightSettlement();
+        DB::table('attendances')->insert(['user_id' => 'cashier', 'store_id' => 1,
+            'checked_in_at' => '2026-11-01 09:00:00', 'checked_out_at' => null]);
+        DB::table('daily_revenues')->update(['created_at' => '2026-11-01 10:00:00']);
+        $this->assertSame('2026-11-01', $this->report()['reportDate']);
+        $this->assertSame(20000.0, $this->report()['qrisTotal']);
+        $response = app(ReportController::class)->detailData(Request::create('/report/detail/1/data'), 1);
+        $this->assertSame([3], array_column($response->getData(true)['data'], 'sell_id'));
     }
 
     public function test_qris_is_read_from_sales_once_per_invoice_not_logout_input(): void
