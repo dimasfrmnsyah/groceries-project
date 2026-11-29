@@ -191,6 +191,19 @@ class CashierReportQrisTest extends TestCase
         $this->assertSame(0.0, $this->report()['qrisTotal']);
     }
 
+    public function test_pending_sales_are_excluded_from_cashier_detail_until_posted(): void
+    {
+        DB::statement('ALTER TABLE tb_outgoing_goods ADD COLUMN is_pending_stock INTEGER');
+        $this->sale(1);
+        $this->sale(2);
+        DB::table('tb_outgoing_goods')->where('sell_id', 2)->update(['is_pending_stock' => 1]);
+        $this->assertSame(20000.0, $this->report()['qrisTotal']);
+        $response = app(ReportController::class)->detailData(Request::create('/report/detail/1/data'), 1);
+        $this->assertSame([1], array_column($response->getData(true)['data'], 'sell_id'));
+        DB::table('tb_outgoing_goods')->where('sell_id', 2)->update(['is_pending_stock' => 0]);
+        $this->assertSame(40000.0, $this->report()['qrisTotal']);
+    }
+
     public function test_legacy_name_and_user_store_fallback_still_work(): void
     {
         $this->sale(1, overrides: ['created_by' => null]);

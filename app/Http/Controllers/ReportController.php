@@ -139,6 +139,12 @@ class ReportController extends Controller
             .($hasOutgoingCreatedByColumn ? ', MAX(og.created_by) as outgoing_created_by' : ''))
         ->groupBy('s.id', 's.report_date', 's.total_price', 's.created_at');
 
+    StockLedger::applyOutgoingBalanceFilter(
+        $salesRawQuery,
+        schemaHasColumn('tb_outgoing_goods', 'is_pending_stock'),
+        'og',
+        's'
+    );
     $excludeStockOpname($salesRawQuery);
     $salesRaw = $salesRawQuery->get();
 

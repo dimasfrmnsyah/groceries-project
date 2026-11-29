@@ -42,7 +42,7 @@ class CashierSales
         $hasSellCreatedByColumn = Schema::hasColumn('tb_sells', 'created_by');
         $hasOutgoingCreatedByColumn = Schema::hasColumn('tb_outgoing_goods', 'created_by');
 
-        return tb_outgoing_goods::query()
+        $query = tb_outgoing_goods::query()
             ->joinSub(SalesReportDate::query(), 's', 's.id', '=', 'tb_outgoing_goods.sell_id')
             ->where('s.report_date', $date)
             ->whereBetween('tb_outgoing_goods.quantity_out', [0, StockLedger::MAX_MOVEMENT_QUANTITY])
@@ -86,5 +86,13 @@ class CashierSales
                 });
             });
 
+        StockLedger::applyOutgoingBalanceFilter(
+            $query->getQuery(),
+            Schema::hasColumn('tb_outgoing_goods', 'is_pending_stock'),
+            'tb_outgoing_goods',
+            's'
+        );
+
+        return $query;
     }
 }
