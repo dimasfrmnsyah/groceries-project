@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use App\Support\StockLedger;
-use App\Support\SalesReportDate;
 
 class HomeController extends Controller
 {
@@ -75,17 +74,17 @@ public function index(Request $request)
             $cursor->addDay();
         }
         // group by DATE untuk sejajarkan omzet & HPP
-        $groupBySalesSql = "DATE(s.report_date)";
-        $groupBySales = DB::raw("DATE(s.report_date) as group_val");
-        $groupByHpp   = DB::raw("DATE(s.report_date) as group_val");
+        $groupBySalesSql = "DATE(s.date)";
+        $groupBySales = DB::raw("DATE(s.date) as group_val");
+        $groupByHpp   = DB::raw("DATE(s.date) as group_val");
     } else {
         // pakai logic lama (daily/weekly/monthly/yearly)
         switch ($range) {
             case 'daily':
-                $labels = collect(range(6, 0))->map(fn($i) => Carbon::today('Asia/Jakarta')->subDays($i)->format('Y-m-d'));
-                $groupBySalesSql = "DATE(s.report_date)";
-                $groupBySales = DB::raw("DATE(s.report_date) as group_val");
-                $groupByHpp   = DB::raw("DATE(s.report_date) as group_val");
+                $labels = collect(range(6, 0))->map(fn($i) => Carbon::today()->subDays($i)->format('Y-m-d'));
+                $groupBySalesSql = "DATE(s.date)";
+                $groupBySales = DB::raw("DATE(s.date) as group_val");
+                $groupByHpp   = DB::raw("DATE(s.date) as group_val");
                 break;
 
             case 'weekly':
@@ -93,25 +92,25 @@ public function index(Request $request)
                 break;
 
             case 'yearly':
-                $startYear = now('Asia/Jakarta')->year - 4;
-                $labels = collect(range($startYear, now('Asia/Jakarta')->year))->map(fn($y) => (string) $y);
-                $groupBySalesSql = "YEAR(s.report_date)";
-                $groupBySales = DB::raw("YEAR(s.report_date) as group_val");
-                $groupByHpp   = DB::raw("YEAR(s.report_date) as group_val");
+                $startYear = now()->year - 4;
+                $labels = collect(range($startYear, now()->year))->map(fn($y) => (string) $y);
+                $groupBySalesSql = "YEAR(s.date)";
+                $groupBySales = DB::raw("YEAR(s.date) as group_val");
+                $groupByHpp   = DB::raw("YEAR(s.date) as group_val");
                 break;
 
             case 'monthly':
             default:
-                $labels = collect(range(5, 0))->map(fn($i) => now('Asia/Jakarta')->startOfMonth()->subMonths($i)->format('Y-m'));
-                $groupBySalesSql = "DATE_FORMAT(s.report_date, '%Y-%m')";
-                $groupBySales = DB::raw("DATE_FORMAT(s.report_date, '%Y-%m') as group_val");
-                $groupByHpp   = DB::raw("DATE_FORMAT(s.report_date, '%Y-%m') as group_val");
+                $labels = collect(range(5, 0))->map(fn($i) => now()->subMonths($i)->format('Y-m'));
+                $groupBySalesSql = "DATE_FORMAT(s.date, '%Y-%m')";
+                $groupBySales = DB::raw("DATE_FORMAT(s.date, '%Y-%m') as group_val");
+                $groupByHpp   = DB::raw("DATE_FORMAT(s.date, '%Y-%m') as group_val");
                 break;
         }
     }
 
     // ===== Base queries =====
-    $salesQuery = DB::query()->fromSub(SalesReportDate::query(), 's')
+    $salesQuery = DB::table('tb_sells as s')
         ->join('tb_outgoing_goods as og', 'og.sell_id', '=', 's.id')
         ->when(
             Schema::hasColumn('tb_sells', 'deleted_at'),
@@ -130,7 +129,7 @@ public function index(Request $request)
         's'
     );
     $hppBase = DB::table('tb_outgoing_goods as og')
-        ->joinSub(SalesReportDate::query(), 's', 'og.sell_id', '=', 's.id')
+        ->join('tb_sells as s', 'og.sell_id', '=', 's.id')
         ->join('tb_products as p', 'og.product_id', '=', 'p.id')
         ->when(
             Schema::hasColumn('tb_sells', 'deleted_at'),
@@ -156,22 +155,19 @@ public function index(Request $request)
         $hppBase->where('s.store_id', $storeId);
     }
 
-    // The monthly chart uses the same eligible invoices, independently of the date picker.
-    $monthlySalesQuery = clone $salesQuery;
-
     // Terapkan filter tanggal spesifik bila ada
     if ($usingSpecificRange) {
-        $salesQuery->whereBetween('s.report_date', [$dateFrom->toDateString(), $dateTo->toDateString()]);
-        $hppBase->whereBetween('s.report_date', [$dateFrom->toDateString(), $dateTo->toDateString()]);
+        $salesQuery->whereBetween('s.date', [$dateFrom, $dateTo]);
+        $hppBase->whereBetween('s.date', [$dateFrom, $dateTo]);
     }
 
     // ===== Perhitungan =====
     if (!$usingSpecificRange && $range === 'weekly') {
         // logic mingguan lama tetap
-        $start = now('Asia/Jakarta')->subDays(27)->startOfDay();
-        $end   = now('Asia/Jakarta')->endOfDay();
+        $start = now()->subDays(27)->startOfDay();
+        $end   = now()->endOfDay();
 
-        $salesRawQuery = DB::query()->fromSub(SalesReportDate::query(), 's')
+        $salesRawQuery = DB::table('tb_sells as s')
             ->join('tb_outgoing_goods as og', 'og.sell_id', '=', 's.id')
             ->when(
                 Schema::hasColumn('tb_sells', 'deleted_at'),
@@ -183,9 +179,9 @@ public function index(Request $request)
             )
             ->whereBetween('og.quantity_out', [0, StockLedger::MAX_MOVEMENT_QUANTITY])
             ->when($storeId, fn($q) => $q->where('s.store_id', $storeId))
-            ->whereBetween('s.report_date', [$start->toDateString(), $end->toDateString()])
-            ->selectRaw('s.id, s.report_date, s.total_price')
-            ->groupBy('s.id', 's.report_date', 's.total_price');
+            ->whereBetween('s.date', [$start, $end])
+            ->selectRaw('s.id, s.date, s.total_price')
+            ->groupBy('s.id', 's.date', 's.total_price');
         StockLedger::applyOutgoingBalanceFilter(
             $salesRawQuery,
             Schema::hasColumn('tb_outgoing_goods', 'is_pending_stock'),
@@ -196,28 +192,28 @@ public function index(Request $request)
         $salesRaw = $salesRawQuery->get();
 
         $hppRaw = (clone $hppBase)
-            ->whereBetween('s.report_date', [$start->toDateString(), $end->toDateString()])
-            ->get(['s.report_date', DB::raw('og.quantity_out as qty'), DB::raw('p.purchase_price as cogs_unit')]);
+            ->whereBetween('s.date', [$start, $end])
+            ->get(['s.date', DB::raw('og.quantity_out as qty'), DB::raw('p.purchase_price as cogs_unit')]);
 
         $sales = collect([0,0,0,0]);
         $hpp   = collect([0,0,0,0]);
 
         foreach ($salesRaw as $row) {
-            $diff  = now('Asia/Jakarta')->startOfDay()->diffInDays(Carbon::parse($row->report_date, 'Asia/Jakarta'));
+            $diff  = now()->diffInDays(Carbon::parse($row->date));
             $index = intdiv($diff, 7);
             if ($index < 4) $sales[3 - $index] += (float)$row->total_price;
         }
 
         foreach ($hppRaw as $row) {
-            $diff  = now('Asia/Jakarta')->startOfDay()->diffInDays(Carbon::parse($row->report_date, 'Asia/Jakarta'));
+            $diff  = now()->diffInDays(Carbon::parse($row->date));
             $index = intdiv($diff, 7);
             if ($index < 4) $hpp[3 - $index] += (float)$row->qty * (float)$row->cogs_unit;
         }
     } else {
         // OMZET by buckets
         $salesSub = (clone $salesQuery)
-            ->select('s.id', 's.report_date', 's.total_price')
-            ->groupBy('s.id', 's.report_date', 's.total_price');
+            ->select('s.id', 's.date', 's.total_price')
+            ->groupBy('s.id', 's.date', 's.total_price');
 
         $bucketedSales = DB::query()
             ->fromSub($salesSub, 's')
@@ -232,7 +228,7 @@ public function index(Request $request)
         // HPP (COGS) by buckets
         $hppData = (clone $hppBase)
             ->select($groupByHpp, DB::raw('SUM(og.quantity_out * p.purchase_price) as total'))
-            ->when($usingSpecificRange, fn($q) => $q->whereBetween('s.report_date', [$dateFrom->toDateString(), $dateTo->toDateString()]))
+            ->when($usingSpecificRange, fn($q) => $q->whereBetween('s.date', [$dateFrom, $dateTo]))
             ->groupBy('group_val')
             ->pluck('total', 'group_val');
 
@@ -248,7 +244,7 @@ public function index(Request $request)
     // ===== Top 5 Produk (ikut filter tanggal & store) =====
     $topProductsQuery = DB::table('tb_outgoing_goods as og')
         ->join('tb_products as p', 'og.product_id', '=', 'p.id')
-        ->joinSub(SalesReportDate::query(), 's', 'og.sell_id', '=', 's.id')
+        ->join('tb_sells as s', 'og.sell_id', '=', 's.id')
         ->when(
             Schema::hasColumn('tb_sells', 'deleted_at'),
             fn ($q) => $q->whereNull('s.deleted_at')
@@ -276,7 +272,7 @@ public function index(Request $request)
         $topProductsQuery->where('s.store_id', $storeId);
     }
     if ($usingSpecificRange) {
-        $topProductsQuery->whereBetween('s.report_date', [$dateFrom->toDateString(), $dateTo->toDateString()]);
+        $topProductsQuery->whereBetween('s.date', [$dateFrom, $dateTo]);
     }
 
         $topProducts = $topProductsQuery->get();
@@ -291,12 +287,22 @@ public function index(Request $request)
         $cursor->addDay();
     }
 
-    $monthlyInvoices = $monthlySalesQuery
-        ->whereBetween('s.report_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
-        ->select('s.id', 's.report_date', 's.total_price')
-        ->groupBy('s.id', 's.report_date', 's.total_price');
-    $dailyMonthRaw = DB::query()->fromSub($monthlyInvoices, 's')
-        ->selectRaw('DATE(s.report_date) as sale_date, SUM(s.total_price) as total')
+    $dailyMonthQuery = DB::table('tb_sells as s')
+        ->when(
+            Schema::hasColumn('tb_sells', 'deleted_at'),
+            fn ($q) => $q->whereNull('s.deleted_at')
+        )
+        ->whereBetween('s.date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+        ->when($storeId, fn ($q) => $q->where('s.store_id', $storeId));
+    StockLedger::applyFinalizedSaleFilter(
+        $dailyMonthQuery,
+        Schema::hasColumn('tb_outgoing_goods', 'is_pending_stock'),
+        's',
+        Schema::hasColumn('tb_outgoing_goods', 'deleted_at')
+    );
+    $excludeStockOpname($dailyMonthQuery);
+    $dailyMonthRaw = $dailyMonthQuery
+        ->selectRaw('DATE(s.date) as sale_date, SUM(s.total_price) as total')
         ->groupBy('sale_date')
         ->pluck('total', 'sale_date');
     $dailyMonthSales = $dailyMonthLabels->map(fn ($date) => (float) ($dailyMonthRaw[$date] ?? 0));

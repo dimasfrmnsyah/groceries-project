@@ -13,7 +13,7 @@
   <div class="card-body">
     <div class="d-flex flex-wrap gap-4">
       <div><strong>Kasir:</strong> {{ $cashier }}</div>
-      <div><strong>Tanggal:</strong> {{ \Carbon\Carbon::parse($reportDate)->format('d M Y') }}</div>
+      <div><strong>Tanggal:</strong> {{ \Carbon\Carbon::parse($revenue->date)->format('d M Y') }}</div>
       <div><strong>Total (Daily):</strong> Rp {{ number_format($revenue->amount, 0, ',', '.') }}</div>
       <div><strong>QRIS Penjualan:</strong>
         @if($qrisTotal !== null)
@@ -28,8 +28,7 @@
   </div>
 </div>
 <p class="text-muted small">
-  Tanggal laporan mengikuti tanggal absen masuk (WIB), termasuk transaksi setelah tengah malam dalam shift yang sama.
-  QRIS Penjualan dihitung dari nota berbayar QRIS pada tanggal laporan, mengikuti tanggal mulai shift jika ada absensi.
+  QRIS Penjualan dihitung dari nota berbayar QRIS berdasarkan tanggal transaksi yang sama dengan tanggal laporan.
   QR Input Logout adalah nominal yang diisi kasir saat logout.
   Transaksi lama tanpa penanda QRIS belum dapat dihitung otomatis.
 </p>

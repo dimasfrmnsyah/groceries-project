@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Schema;
 class SalesReportDate
 {
     /**
-     * Keep invoice dates intact; sales and profit reports use the shift's WIB date.
+     * Keep invoice dates intact; only cashier sales reports use the shift's WIB date.
      * Match immutable user IDs and the sale's store, never a cashier's display name.
      */
     public static function query(): Builder

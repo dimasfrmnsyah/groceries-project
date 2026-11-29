@@ -11,8 +11,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use App\Support\StockLedger;
 use App\Support\CashierSales;
-use App\Support\RevenueReportDate;
-use App\Support\SalesReportDate;
 class ReportController extends Controller
 {
     public function index(Request $request)
@@ -71,12 +69,11 @@ class ReportController extends Controller
     $endStr   = $end->toDateString();
 
     $hasRevenueStore = schemaHasColumn('daily_revenues', 'store_id');
-    $revenueSelect = ['id', 'user_id', 'amount', 'date', 'report_date', 'created_at'];
+    $revenueSelect = ['id', 'user_id', 'amount', 'date', 'created_at'];
     if ($hasRevenueStore) {
         $revenueSelect[] = 'store_id';
     }
     $revenueRows = \App\Models\tb_daily_revenues::with('user:id,name,store_id')
-        ->fromSub(RevenueReportDate::query(), 'daily_revenues')
         ->select($revenueSelect)
         ->when(
             $hasRevenueStore,
@@ -89,8 +86,9 @@ class ReportController extends Controller
             }),
             fn ($q) => $q->whereHas('user', fn($userQuery) => $userQuery->where('store_id', $storeId))
         )
-        ->whereBetween('report_date', [$startStr, $endStr])
-        ->orderBy('report_date')
+        ->whereDate('date', '>=', $startStr)
+        ->whereDate('date', '<=', $endStr)
+        ->orderBy('date')
         ->orderBy('created_at')
         ->get();
 
@@ -120,7 +118,7 @@ class ReportController extends Controller
     };
 
     // Ambil transaksi per nota (pakai total_price agar konsisten dengan halaman home)
-    $salesRawQuery = DB::query()->fromSub(SalesReportDate::query(), 's')
+    $salesRawQuery = DB::table('tb_sells as s')
         ->join('tb_outgoing_goods as og', 'og.sell_id', '=', 's.id')
         ->when($hasSellCreatedByColumn, fn ($q) => $q->leftJoin('users as creator', 'creator.id', '=', 's.created_by'))
         ->when(
@@ -133,18 +131,12 @@ class ReportController extends Controller
         )
         ->when($storeId, fn ($q) => $q->where('s.store_id', $storeId))
         ->whereBetween('og.quantity_out', [0, StockLedger::MAX_MOVEMENT_QUANTITY])
-        ->whereBetween('s.report_date', [$startStr, $endStr])
-        ->selectRaw('s.id, s.report_date, s.total_price, s.created_at, MAX(og.created_at) as og_created_at, MAX(og.recorded_by) as recorded_by'
+        ->whereBetween('s.date', [$start, $end])
+        ->selectRaw('s.id, s.date, s.total_price, s.created_at, MAX(og.created_at) as og_created_at, MAX(og.recorded_by) as recorded_by'
             .($hasSellCreatedByColumn ? ', MAX(s.created_by) as sell_created_by, MAX(creator.name) as creator_name' : '')
             .($hasOutgoingCreatedByColumn ? ', MAX(og.created_by) as outgoing_created_by' : ''))
-        ->groupBy('s.id', 's.report_date', 's.total_price', 's.created_at');
+        ->groupBy('s.id', 's.date', 's.total_price', 's.created_at');
 
-    StockLedger::applyOutgoingBalanceFilter(
-        $salesRawQuery,
-        schemaHasColumn('tb_outgoing_goods', 'is_pending_stock'),
-        'og',
-        's'
-    );
     $excludeStockOpname($salesRawQuery);
     $salesRaw = $salesRawQuery->get();
 
@@ -157,7 +149,9 @@ class ReportController extends Controller
     $salesByUserDate = [];
     $userNamesByKey = [];
     foreach ($salesRaw as $sale) {
-        $dateKey = $sale->report_date;
+        $dateKey = $sale->date
+            ? \Carbon\Carbon::parse($sale->date)->toDateString()
+            : \Carbon\Carbon::parse($sale->created_at)->toDateString();
         $cashierName = trim((string) ($sale->recorded_by ?? ''))
             ?: trim((string) ($sale->creator_name ?? ''));
         $norm  = $this->normalizeName($cashierName);
@@ -177,14 +171,18 @@ class ReportController extends Controller
     $rows = [];
     $matchedSalesKeys = [];
     $revenueGroups = $revenueRows->groupBy(function ($row) {
-        $dateKey = $row->report_date;
+        $dateKey = $row->date instanceof \Carbon\Carbon
+            ? $row->date->toDateString()
+            : \Carbon\Carbon::parse($row->date)->toDateString();
 
         return $dateKey.'|@'.(string) $row->user_id;
     });
 
     foreach ($revenueGroups as $key => $group) {
         $first = $group->first();
-        $dateKey = $first->report_date;
+        $dateKey = $first->date instanceof \Carbon\Carbon
+            ? $first->date->toDateString()
+            : \Carbon\Carbon::parse($first->date)->toDateString();
         $amount = (float) $group->sum('amount');
         $nameKey = $dateKey.'|'.$this->normalizeName(optional($first->user)->name);
         $userKey = $dateKey.'|@'.(string) $first->user_id;
@@ -272,7 +270,7 @@ class ReportController extends Controller
   public function detail(Request $request, $id)
 {
     // SELECT list dinamis
-    $select = ['id','user_id','amount','date','report_date'];
+    $select = ['id','user_id','amount','date'];
     if (schemaHasColumn('daily_revenues','store_id')) {
         $select[] = 'store_id';
     }
@@ -287,7 +285,6 @@ class ReportController extends Controller
     }
 
     $revenue = tb_daily_revenues::with('user:id,name,store_id')
-        ->fromSub(RevenueReportDate::query(), 'daily_revenues')
         ->select($select)
         ->findOrFail($id);
 
@@ -295,12 +292,12 @@ class ReportController extends Controller
         (string) $revenue->user_id,
         trim(optional($revenue->user)->name ?? ''),
         $revenue->store_id ?: optional($revenue->user)->store_id,
-        $revenue->report_date
+        Carbon::parse($revenue->date)->toDateString(),
+        useShiftDate: false
     );
 
     return view('pages.admin.report.detail', [
         'revenue' => $revenue,
-        'reportDate' => $revenue->report_date,
         'cashier' => optional($revenue->user)->name ?? '-',
         'qrisTotal' => $qrisTotal,
     ]);
@@ -308,13 +305,12 @@ class ReportController extends Controller
 
 public function detailData(Request $request, $id)
 {
-    $select = ['id','user_id','amount','date','report_date'];
+    $select = ['id','user_id','amount','date'];
     if (schemaHasColumn('daily_revenues','store_id')) {
         $select[] = 'store_id';
     }
 
     $revenue = tb_daily_revenues::with('user:id,name,store_id')
-        ->fromSub(RevenueReportDate::query(), 'daily_revenues')
         ->select($select)
         ->findOrFail($id);
 
@@ -343,7 +339,8 @@ private function revenueSalesQuery(tb_daily_revenues $revenue): \Illuminate\Data
         (string) $revenue->user_id,
         trim(optional($revenue->user)->name ?? ''),
         $revenue->store_id ?: optional($revenue->user)->store_id,
-        $revenue->report_date
+        Carbon::parse($revenue->date)->toDateString(),
+        useShiftDate: false
     );
 }
 

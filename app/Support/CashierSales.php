@@ -25,25 +25,28 @@ class CashierSales
         return $now->setTimezone('Asia/Jakarta')->toDateString();
     }
 
-    public static function qrisTotal(string $userId, string $cashierName, ?int $storeId, string $date): ?float
+    public static function qrisTotal(string $userId, string $cashierName, ?int $storeId, string $date, bool $useShiftDate = true): ?float
     {
         if (!Schema::hasColumn('tb_sells', 'payment_method')) {
             return null;
         }
-        $sales = self::query($userId, $cashierName, $storeId, $date)
+        $sales = self::query($userId, $cashierName, $storeId, $date, $useShiftDate)
             ->where('s.payment_method', 'qris')->select('s.id', 's.total_price')->distinct();
         return (float) DB::query()->fromSub($sales, 'qris_sales')->sum('total_price');
     }
 
-    public static function query(string $userId, string $cashierName, ?int $storeId, string $date): Builder
+    public static function query(string $userId, string $cashierName, ?int $storeId, string $date, bool $useShiftDate = true): Builder
     {
         $hasSellerIdColumn = Schema::hasColumn('tb_sells', 'seller_id');
         $hasInvoiceColumn = Schema::hasColumn('tb_sells', 'no_invoice');
         $hasSellCreatedByColumn = Schema::hasColumn('tb_sells', 'created_by');
         $hasOutgoingCreatedByColumn = Schema::hasColumn('tb_outgoing_goods', 'created_by');
+        $sales = $useShiftDate
+            ? SalesReportDate::query()
+            : DB::table('tb_sells')->select('tb_sells.*')->selectRaw('DATE(date) as report_date');
 
-        $query = tb_outgoing_goods::query()
-            ->joinSub(SalesReportDate::query(), 's', 's.id', '=', 'tb_outgoing_goods.sell_id')
+        return tb_outgoing_goods::query()
+            ->joinSub($sales, 's', 's.id', '=', 'tb_outgoing_goods.sell_id')
             ->where('s.report_date', $date)
             ->whereBetween('tb_outgoing_goods.quantity_out', [0, StockLedger::MAX_MOVEMENT_QUANTITY])
             ->when(Schema::hasColumn('tb_sells', 'deleted_at'), fn ($q) => $q->whereNull('s.deleted_at'))
@@ -86,13 +89,5 @@ class CashierSales
                 });
             });
 
-        StockLedger::applyOutgoingBalanceFilter(
-            $query->getQuery(),
-            Schema::hasColumn('tb_outgoing_goods', 'is_pending_stock'),
-            'tb_outgoing_goods',
-            's'
-        );
-
-        return $query;
     }
 }

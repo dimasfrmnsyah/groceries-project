@@ -38,24 +38,20 @@
     <input type="date" name="date_to" class="form-control"
            value="{{ request('date_to') }}" onchange="this.form.submit()">
 </form>
-                <p class="text-muted small">
-                    Omset dan HPP mengikuti tanggal absen masuk (WIB), termasuk transaksi setelah tengah malam dalam shift yang sama.
-                    Transaksi tanpa catatan absensi mengikuti tanggal transaksi.
-                </p>
 
                 <!-- Summary Cards -->
                 <div class="d-flex justify-content-around mb-4">
                     <div class="card text-center p-3" style="width: 30%;">
                         <h5>Omset</h5>
-                        <p class="fs-4">Rp {{ number_format($totalOmset, 2, ',', '.') }}</p>
+                        <p class="fs-4">Rp {{ number_format($totalOmset, 0, ',', '.') }}</p>
                     </div>
                     <div class="card text-center p-3" style="width: 30%;">
                         <h5>HPP</h5>
-                        <p class="fs-4">Rp {{ number_format($totalHpp, 2, ',', '.') }}</p>
+                        <p class="fs-4">Rp {{ number_format($totalHpp, 0, ',', '.') }}</p>
                     </div>
                     <div class="card text-center p-3" style="width: 30%;">
                         <h5>Laba</h5>
-                        <p class="fs-4">Rp {{ number_format($totalLaba, 2, ',', '.') }}</p>
+                        <p class="fs-4">Rp {{ number_format($totalLaba, 0, ',', '.') }}</p>
                     </div>
                 </div>
 
