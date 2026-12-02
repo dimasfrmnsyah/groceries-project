@@ -12,7 +12,7 @@ return new class extends Migration
             $table->decimal('qr_amount', 18, 2)->default(0);
         });
     }
-
+//
     public function down(): void
     {
         Schema::table('tb_cash_opnames', function (Blueprint $table) {

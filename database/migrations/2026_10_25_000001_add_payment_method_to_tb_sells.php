@@ -12,7 +12,7 @@ return new class extends Migration
             $table->string('payment_method', 10)->default('cash');
         });
     }
-
+//
     public function down(): void
     {
         Schema::table('tb_sells', function (Blueprint $table) {

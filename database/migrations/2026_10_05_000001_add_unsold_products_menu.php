@@ -40,7 +40,7 @@ return new class extends Migration
         DB::table('tb_master_menuses')->whereIn('id', $ids)->delete();
         $this->clearMenuCaches();
     }
-
+//
     private function clearMenuCaches(): void
     {
         Cache::forget('menu_active_routes');
