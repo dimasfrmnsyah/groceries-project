@@ -17,11 +17,8 @@ class TbUnitsController extends Controller
         if($request->ajax()) {
             return DataTables::of($types)
                     ->addColumn('action', function ($type) {
-                        return '<a href="/master-unit/edit/'.$type->id.'" class="btn btn-sm btn-success"><i class="bx bx-pencil me-0"></i>
-                        </a>
-                        <a href="javascript:void(0)" onClick="confirmDelete('.$type->id.')" class="btn btn-sm btn-danger"><i class="bx bx-trash me-0"></i>
-                        </a>
-                        ';
+                        return '<a href="'.e(route('master-unit.edit', $type->id)).'" class="btn btn-sm btn-success"><i class="bx bx-pencil me-0"></i></a> '
+                            .'<a href="'.e(route('master-unit.confirm-delete', $type->id)).'" class="btn btn-sm btn-danger" aria-label="Hapus satuan"><i class="bx bx-trash me-0"></i> Hapus</a>';
                     })
                     ->rawColumns(['action'])
                     ->make(true);
@@ -100,10 +97,19 @@ class TbUnitsController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy($id)
+    public function confirmDestroy($id)
+    {
+        $unit = tb_units::findOrFail($id);
+        return view('pages.admin.master.manage_unit.delete', compact('unit'));
+    }
+
+    public function destroy(Request $request, $id)
     {
         $item = tb_units::find($id);
         if (!$item) {
+            if (!$request->expectsJson()) {
+                return redirect()->route('master-unit.index')->with('error', 'Satuan tidak ditemukan atau sudah dihapus.');
+            }
             return response()->json([
                 'success' => false,
                 'message' => 'Satuan tidak ditemukan atau sudah dihapus.',
@@ -114,12 +120,18 @@ class TbUnitsController extends Controller
             DB::transaction(function () use ($item) {
                 $item->delete();
             });
+            if (!$request->expectsJson()) {
+                return redirect()->route('master-unit.index')->with('success', 'Satuan berhasil dihapus.');
+            }
             return response()->json([
                 'success' => true,
                 'message' => 'Satuan berhasil dihapus.',
             ]);
         } catch (\Throwable $e) {
             report($e);
+            if (!$request->expectsJson()) {
+                return redirect()->route('master-unit.index')->with('error', 'Satuan gagal dihapus. Silakan coba lagi atau hubungi admin.');
+            }
             return response()->json([
                 'success' => false,
                 'message' => 'Satuan gagal dihapus. Silakan coba lagi atau hubungi admin.',

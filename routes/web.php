@@ -90,6 +90,7 @@ Route::get('/sync/manual', [SyncController::class, 'manual'])->name('sync.manual
         Route::get('/edit/{id}', [TbUnitsController::class, 'edit'])->name('master-unit.edit');
         Route::post('/store', [TbUnitsController::class, 'store'])->name('master-unit.store');
         Route::put('/update/{id}', [TbUnitsController::class, 'update'])->name('master-unit.update');
+        Route::get('/delete/{id}', [TbUnitsController::class, 'confirmDestroy'])->name('master-unit.confirm-delete');
         Route::delete('/delete/{id}', [TbUnitsController::class, 'destroy'])->name('master-unit.delete');
     });
     Route::prefix('master-product')->group(function () {

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const settle = () => new Promise(resolve => setImmediate(resolve));
-for (const [kind, table] of [['brand', 'brand'], ['unit', 'type']]) {
+for (const [kind, table] of [['brand', 'brand']]) {
     const source = fs.readFileSync(`resources/views/pages/admin/master/manage_${kind}/index.blade.php`, 'utf8');
     const script = source.split('<script>')[1].split('    $(document).ready')[0];
     function setup({confirmed = true, swal = false} = {}) {

@@ -24,6 +24,12 @@
             </div>
         </div>
     </div>
+    @if(session('success'))
+        <div class="alert alert-success" role="status">{{ session('success') }}</div>
+    @endif
+    @if(session('error'))
+        <div class="alert alert-danger" role="alert">{{ session('error') }}</div>
+    @endif
     <h6 class="mb-0 text-uppercase">Kelola Satuan</h6>
     <hr/>
     <div class="card">
@@ -51,75 +57,6 @@
 <script src="{{asset('assets/plugins/datatable/js/dataTables.bootstrap5.min.js')}}"></script>
 
 <script>
-    // SweetAlert adalah enhancement saja. Delete tetap dapat digunakan jika
-    // asset SweetAlert gagal dimuat di server/cache production.
-    const showDeleteDialog = (options) => {
-        if (window.Swal && typeof window.Swal.fire === 'function') {
-            return window.Swal.fire(options);
-        }
-
-        const message = [options.title, options.text]
-            .filter(Boolean)
-            .join('\n');
-
-        if (options.showCancelButton) {
-            return Promise.resolve({
-                isConfirmed: window.confirm(message),
-            });
-        }
-
-        window.alert(message);
-        return Promise.resolve({ isConfirmed: true });
-    };
-
-    const confirmDelete = (id) => {
-    let token = $("meta[name='csrf-token']").attr("content");
-    showDeleteDialog({
-        title: 'Apakah Anda yakin?',
-        text: "Satuan akan dinonaktifkan dari daftar pilihan. Data produk dan riwayat transaksi tetap aman.",
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonColor: '#3085d6',
-        cancelButtonColor: '#d33',
-        confirmButtonText: 'Ya, hapus!',
-        cancelButtonText: 'Batal'
-    }).then((result) => {
-        if (result.isConfirmed) {
-            $.ajax({
-                url: `/master-unit/delete/${id}`,
-                type: 'DELETE',
-                data: {
-                    _token: token, 
-                },
-                success: function(response) {
-                    if (!response.success) {
-                        showDeleteDialog({
-                            icon: 'error',
-                            title: 'Tidak dapat dihapus',
-                            text: response.message || 'Terjadi kesalahan saat menghapus data!',
-                        });
-                        return;
-                    }
-
-                    showDeleteDialog({
-                        icon: 'success',
-                        title: 'Sukses',
-                        text: response.message,
-                    }).then(() => {
-                        $('#table-type').DataTable().ajax.reload(null, false);
-                    });
-                },
-                error: function(err) {
-                    showDeleteDialog({
-                        icon: 'error',
-                        title: err.status === 409 ? 'Tidak dapat dihapus' : 'Oops...',
-                        text: err.responseJSON?.message || 'Terjadi kesalahan saat menghapus data!',
-                    });
-                }
-            });
-        }
-    });
-};
     $(document).ready(function() {
         $('#table-type').DataTable({
             processing: true,
@@ -139,12 +76,5 @@
         })
     });
 
-      @if(session('success'))
-          showDeleteDialog({
-              icon: 'success',
-              title: 'Success!',
-              text: '{{ session('success') }}',
-          });
-      @endif
 </script>
 @endsection
