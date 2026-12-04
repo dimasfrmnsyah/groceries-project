@@ -5,7 +5,7 @@
 @endsection
 
 @section('content')
-<div class="page-breadcrumb d-none d-sm-flex align-items-center mb-3">
+<div class="page-breadcrumb d-flex flex-wrap gap-2 align-items-center mb-3">
     <div class="breadcrumb-title pe-3">Settings</div>
     <div class="ms-auto">
       <div class="btn-group">

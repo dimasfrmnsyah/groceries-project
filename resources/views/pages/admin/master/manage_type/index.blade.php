@@ -4,9 +4,9 @@
 @endsection
 @section('content')
     <!--breadcrumb-->
-    <div class="page-breadcrumb d-none d-sm-flex align-items-center mb-3">
+    <div class="page-breadcrumb d-flex flex-wrap gap-2 align-items-center mb-3">
         <div class="breadcrumb-title pe-3">Jenis</div>
-        <div class="ps-3">
+        <div class="ps-3 d-none d-sm-block">
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-0 p-0">
                     <li class="breadcrumb-item"><a href="{{route('master-types.index')}}"><i class="bx bx-home-alt"></i></a>
