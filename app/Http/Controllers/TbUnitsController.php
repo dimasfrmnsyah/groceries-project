@@ -102,21 +102,28 @@ class TbUnitsController extends Controller
      */
     public function destroy($id)
     {
-        DB::beginTransaction();
-        try {
-            tb_units::where('id', $id)->delete();
-            DB::commit();
+        $item = tb_units::find($id);
+        if (!$item) {
             return response()->json([
-                'success'=>true,
-                'message'=>'Unit berhasil dihapus',
-            ]);
-        }catch(\Exception $e) {
-            DB::rollBack();
-            return response()->json([
-                'success'=>false,
-                'message'=>'Unit berhasil dihapus',
-            ]);
+                'success' => false,
+                'message' => 'Satuan tidak ditemukan atau sudah dihapus.',
+            ], 404);
         }
-    
+
+        try {
+            DB::transaction(function () use ($item) {
+                $item->delete();
+            });
+            return response()->json([
+                'success' => true,
+                'message' => 'Satuan berhasil dihapus.',
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json([
+                'success' => false,
+                'message' => 'Satuan gagal dihapus. Silakan coba lagi atau hubungi admin.',
+            ], 500);
+        }
     }
 }

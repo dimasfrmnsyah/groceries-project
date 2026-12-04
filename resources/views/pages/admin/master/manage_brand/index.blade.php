@@ -51,11 +51,32 @@
 <script src="{{asset('assets/plugins/datatable/js/dataTables.bootstrap5.min.js')}}"></script>
 
 <script>
+    // SweetAlert adalah enhancement saja. Delete tetap dapat digunakan jika
+    // asset SweetAlert gagal dimuat di server/cache production.
+    const showDeleteDialog = (options) => {
+        if (window.Swal && typeof window.Swal.fire === 'function') {
+            return window.Swal.fire(options);
+        }
+
+        const message = [options.title, options.text]
+            .filter(Boolean)
+            .join('\n');
+
+        if (options.showCancelButton) {
+            return Promise.resolve({
+                isConfirmed: window.confirm(message),
+            });
+        }
+
+        window.alert(message);
+        return Promise.resolve({ isConfirmed: true });
+    };
+
     const confirmDelete = (id) => {
     let token = $("meta[name='csrf-token']").attr("content");
-    Swal.fire({
+    showDeleteDialog({
         title: 'Apakah Anda yakin?',
-        text: "Data akan dihapus permanen!",
+        text: "Merek akan dinonaktifkan dari daftar pilihan. Data produk dan riwayat transaksi tetap aman.",
         icon: 'warning',
         showCancelButton: true,
         confirmButtonColor: '#3085d6',
@@ -71,18 +92,28 @@
                     _token: token, 
                 },
                 success: function(response) {
-                    Swal.fire({
+                    if (!response.success) {
+                        showDeleteDialog({
+                            icon: 'error',
+                            title: 'Tidak dapat dihapus',
+                            text: response.message || 'Terjadi kesalahan saat menghapus data!',
+                        });
+                        return;
+                    }
+
+                    showDeleteDialog({
                         icon: 'success',
                         title: 'Sukses',
                         text: response.message,
+                    }).then(() => {
+                        $('#table-brand').DataTable().ajax.reload(null, false);
                     });
-                    $('#table-brand').DataTable().ajax.reload(); 
                 },
                 error: function(err) {
-                    Swal.fire({
+                    showDeleteDialog({
                         icon: 'error',
-                        title: 'Oops...',
-                        text: err.responseJSON.message || 'Terjadi kesalahan saat menghapus data!',
+                        title: err.status === 409 ? 'Tidak dapat dihapus' : 'Oops...',
+                        text: err.responseJSON?.message || 'Terjadi kesalahan saat menghapus data!',
                     });
                 }
             });
@@ -109,7 +140,7 @@
     });
 
       @if(session('success'))
-          Swal.fire({
+          showDeleteDialog({
               icon: 'success',
               title: 'Success!',
               text: '{{ session('success') }}',

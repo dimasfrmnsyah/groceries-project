@@ -95,21 +95,28 @@ class TbBrandsController extends Controller
      */
     public function destroy($id)
     {
-        DB::beginTransaction();
-        try {
-            tb_brands::where('id', $id)->delete();
-            DB::commit();
+        $item = tb_brands::find($id);
+        if (!$item) {
             return response()->json([
-                'success'=>true,
-                'message'=>'Personel berhasil di hapus',
-            ]);
-        }catch(\Exception $e) {
-            DB::rollBack();
-            return response()->json([
-                'success'=>false,
-                'message'=>'Personel berhasil di hapus',
-            ]);
+                'success' => false,
+                'message' => 'Merek tidak ditemukan atau sudah dihapus.',
+            ], 404);
         }
-    
+
+        try {
+            DB::transaction(function () use ($item) {
+                $item->delete();
+            });
+            return response()->json([
+                'success' => true,
+                'message' => 'Merek berhasil dihapus.',
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json([
+                'success' => false,
+                'message' => 'Merek gagal dihapus. Silakan coba lagi atau hubungi admin.',
+            ], 500);
+        }
     }
 }
