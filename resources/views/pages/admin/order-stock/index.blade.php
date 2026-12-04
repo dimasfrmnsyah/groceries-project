@@ -56,9 +56,10 @@
 
       @if(!$selected)
         <div class="alert alert-info">Pilih toko untuk melihat produk yang perlu dipesan.</div>
-      @elseif($items->isEmpty())
-        <div class="alert alert-info">{{ ($search ?? '') !== '' ? 'Tidak ada produk yang perlu dipesan sesuai pencarian.' : 'Semua stok aman.' }}</div>
       @else
+      @if($items->isEmpty())
+        <div class="alert alert-info">{{ ($search ?? '') !== '' ? 'Tidak ada produk yang perlu dipesan sesuai pencarian.' : 'Semua stok aman.' }}</div>
+      @endif
       <form method="POST" action="{{ route('order-stock.restock') }}">
         @csrf
         <input type="hidden" name="idempotency_key" id="order-stock-idempotency-key" value="">
@@ -108,9 +109,11 @@
               </table>
             </div>
             <div class="d-flex justify-content-end mt-2">
-              <div class="fw-bold">Total Harga: <span id="grand-total">0</span></div>
+              <div class="fw-bold">Total Harga Hasil Pencarian: <span id="grand-total">0</span></div>
             </div>
+            <div id="order-stock-hidden-items"></div>
             <div class="text-end mt-3">
+              <span class="me-2">Terpilih dari semua pencarian: <strong id="order-stock-selected-count">0</strong></span>
               <button type="submit" class="btn btn-primary" id="order-stock-submit">Checklist &amp; Restock ke Max</button>
             </div>
           </div>
@@ -124,12 +127,59 @@
 
 @section('scripts')
 <script>
+  // Keep the draft across GET searches, isolated to this tab, user and store.
+  const draftKey = 'order-stock-selection:' + @json((string) auth()->id()) + ':' + @json($selected);
+  let selectedItems = {};
+  try {
+    if (@json(session('success') !== null)) window.sessionStorage.removeItem(draftKey);
+    const saved = JSON.parse(window.sessionStorage.getItem(draftKey) || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      for (const [id, qty] of Object.entries(saved)) {
+        if (/^\d+$/.test(id) && typeof qty === 'string') selectedItems[id] = qty;
+      }
+    }
+  } catch (error) {
+    // Storage may be unavailable; the current page can still be submitted.
+  }
+  const orderRows = Array.from(document.querySelectorAll('.order-row'));
   const checkAll = document.getElementById('check-all');
+  function saveSelection() {
+    try { window.sessionStorage.setItem(draftKey, JSON.stringify(selectedItems)); } catch (error) {}
+    const count = document.getElementById('order-stock-selected-count');
+    if (count) count.textContent = String(Object.keys(selectedItems).length);
+    if (checkAll) {
+      const checked = orderRows.filter(row => row.querySelector('.row-check').checked).length;
+      checkAll.checked = orderRows.length > 0 && checked === orderRows.length;
+      checkAll.indeterminate = checked > 0 && checked < orderRows.length;
+    }
+  }
+  function rememberRow(row) {
+    const checkbox = row.querySelector('.row-check');
+    if (checkbox.checked) selectedItems[checkbox.value] = row.querySelector('input[name^="po_qty"]').value;
+    else delete selectedItems[checkbox.value];
+  }
+  orderRows.forEach(row => {
+    const checkbox = row.querySelector('.row-check');
+    const input = row.querySelector('input[name^="po_qty"]');
+    if (Object.prototype.hasOwnProperty.call(selectedItems, checkbox.value)) {
+      checkbox.checked = true;
+      input.value = selectedItems[checkbox.value];
+    }
+    const update = () => { rememberRow(row); saveSelection(); };
+    checkbox.addEventListener('change', update);
+    input.addEventListener('input', update);
+    input.addEventListener('change', update);
+  });
   if (checkAll) {
     checkAll.addEventListener('change', (e) => {
-      document.querySelectorAll('.row-check').forEach(cb => cb.checked = e.target.checked);
+      orderRows.forEach(row => {
+        row.querySelector('.row-check').checked = e.target.checked;
+        rememberRow(row);
+      });
+      saveSelection();
     });
   }
+  saveSelection();
 
   function formatRupiah(num) {
     const n = Number(num || 0);
@@ -167,6 +217,21 @@
       : ('order-stock-' + Date.now() + '-' + Math.random().toString(36).slice(2));
 
     orderStockForm.addEventListener('submit', () => {
+      orderRows.forEach(rememberRow);
+      saveSelection();
+      const hiddenItems = document.getElementById('order-stock-hidden-items');
+      hiddenItems.replaceChildren();
+      const visibleIds = new Set(orderRows.map(row => row.querySelector('.row-check').value));
+      for (const [id, qty] of Object.entries(selectedItems)) {
+        if (visibleIds.has(id)) continue;
+        for (const [name, value] of [['items[]', id], ['po_qty[' + id + ']', qty]]) {
+          const input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = name;
+          input.value = value;
+          hiddenItems.appendChild(input);
+        }
+      }
       orderStockSubmit.disabled = true;
       orderStockSubmit.textContent = 'Memproses...';
     });
