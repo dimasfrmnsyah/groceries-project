@@ -79,6 +79,14 @@
         @endif
         <input type="hidden" name="total_items" value="{{ $query->count() }}">
 
+        @if(!$query->isEmpty())
+        <div class="d-flex flex-column align-items-start gap-2 mb-3">
+            <button type="button" class="btn btn-outline-warning" id="restockZeroBtn">Restock ke 0</button>
+            <button type="button" class="btn btn-outline-secondary" id="balanceBtn">Balance</button>
+            <small class="text-muted">Berlaku untuk semua produk, termasuk yang tersembunyi oleh pencarian. Klik Simpan untuk meninjau perubahan.</small>
+        </div>
+        @endif
+
         <div class="table-responsive stockopname-table">
             <table class="table table-bordered table-striped" id="stock-table">
                 <thead>
@@ -283,29 +291,43 @@ document.addEventListener('DOMContentLoaded', () => {
         totalPlusMinusEl.textContent = 'Rp ' + (totalPlusValue - totalMinusValue).toLocaleString('id-ID');
     }
 
+    function updateRow(tr) {
+        const systemStock = parseSignedInt(tr.querySelector('.system-stock').textContent);
+        const physicalQty = parseInt(tr.querySelector('.physical-qty').value, 10) || 0;
+        const purchasePrice = parseInt(tr.getAttribute('data-price'), 10) || 0;
+        const minusQty = Math.max(0, systemStock - physicalQty);
+        const plusQty = Math.max(0, physicalQty - systemStock);
+
+        tr.querySelector('.diff-qty').textContent = formatSignedNumber(physicalQty - systemStock);
+        tr.querySelector('.minus-qty').textContent = minusQty.toLocaleString('id-ID');
+        tr.querySelector('.minus-value').textContent = 'Rp ' + (minusQty * purchasePrice).toLocaleString('id-ID');
+        tr.querySelector('.plus-qty').textContent = plusQty.toLocaleString('id-ID');
+        tr.querySelector('.plus-value').textContent = 'Rp ' + (plusQty * purchasePrice).toLocaleString('id-ID');
+    }
+
     table.querySelectorAll('.physical-qty').forEach(input => {
         input.addEventListener('input', (e) => {
-            const tr = e.target.closest('tr');
-            const systemStock = parseInt(tr.querySelector('.system-stock').textContent.replace(/[^\d]/g, '')) || 0;
-            const physicalQty = parseInt(e.target.value) || 0;
-            const purchasePrice = parseInt(tr.getAttribute('data-price')) || 0;
-
-            const minusQty = Math.max(0, systemStock - physicalQty);
-            const plusQty  = Math.max(0, physicalQty - systemStock);
-            const diffQty = physicalQty - systemStock;
-
-            const diffEl = tr.querySelector('.diff-qty');
-            if (diffEl) diffEl.textContent = formatSignedNumber(diffQty);
-            const minusEl = tr.querySelector('.minus-qty');
-            if (minusEl) minusEl.textContent = minusQty.toLocaleString('id-ID');
-            tr.querySelector('.minus-value').textContent = 'Rp ' + (minusQty * purchasePrice).toLocaleString('id-ID');
-            tr.querySelector('.plus-qty').textContent = plusQty.toLocaleString('id-ID');
-            tr.querySelector('.plus-value').textContent = 'Rp ' + (plusQty * purchasePrice).toLocaleString('id-ID');
-
+            updateRow(e.target.closest('tr'));
             updateTotals();
         });
     });
 
+    function fillPhysicalQuantities(balance) {
+        table.querySelectorAll('tbody tr').forEach(tr => {
+            tr.querySelector('.physical-qty').value = balance
+                ? String(parseSignedInt(tr.querySelector('.system-stock').textContent))
+                : '0';
+            updateRow(tr);
+        });
+        updateTotals();
+    }
+
+    const restockZeroBtn = document.getElementById('restockZeroBtn');
+    const balanceBtn = document.getElementById('balanceBtn');
+    restockZeroBtn?.addEventListener('click', () => fillPhysicalQuantities(false));
+    balanceBtn?.addEventListener('click', () => fillPhysicalQuantities(true));
+
+    table.querySelectorAll('tbody tr').forEach(updateRow);
     updateTotals();
 
     const setButtonBusy = (button, busy, busyLabel = 'Memproses...') => {
@@ -323,6 +345,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const setSubmitting = (busy) => {
         isSubmitting = busy;
         setButtonBusy(adjustAllBtn, busy);
+        if (restockZeroBtn) restockZeroBtn.disabled = busy;
+        if (balanceBtn) balanceBtn.disabled = busy;
     };
 
     form.addEventListener('submit', (e) => {
