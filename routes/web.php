@@ -129,6 +129,7 @@ Route::get('/sync/manual', [SyncController::class, 'manual'])->name('sync.manual
     Route::prefix('purchase')->group(function () {
         Route::get('/', [TbPurchaseController::class, 'index'])->name('purchase.index');
         Route::get('/create', [TbPurchaseController::class, 'create'])->name('purchase.create');
+        Route::get('/show/{id}', [TbPurchaseController::class, 'show'])->name('purchase.show');
         Route::get('/edit/{id}', [TbPurchaseController::class, 'edit'])->name('purchase.edit');
         Route::post('/store', [TbPurchaseController::class, 'store'])->name('purchase.store');
         Route::put('/update/{id}', [TbPurchaseController::class, 'update'])->name('purchase.update');
