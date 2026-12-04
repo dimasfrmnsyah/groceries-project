@@ -88,4 +88,32 @@ class PurchaseReadOnlyTest extends TestCase
         $this->get('/purchase/show/1')->assertForbidden();
         $this->get(route('purchase.edit', 1))->assertForbidden();
     }
+    public function test_purchase_date_filter_includes_the_whole_day_and_can_be_cleared(): void
+    {
+        $this->loginRole('superadmin');
+        DB::table('tb_purchases')->where('id', 1)->update(['created_at' => '2026-12-03 23:59:59']);
+        foreach ([2 => '2026-12-04 00:00:00', 3 => '2026-12-04 23:59:59', 4 => '2026-12-05 00:00:00'] as $id => $date) {
+            DB::table('tb_purchases')->insert(['id' => $id, 'store_id' => 1, 'created_at' => $date]);
+        }
+        $headers = ['X-Requested-With' => 'XMLHttpRequest'];
+        $response = $this->getJson(route('purchase.index', ['date' => '2026-12-04']), $headers)->assertOk();
+        $this->assertSame([3, 2], array_column($response->json('data'), 'id'));
+        $this->getJson(route('purchase.index', ['date' => '2026-12-06']), $headers)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson(route('purchase.index', ['date' => '']), $headers)->assertOk()->assertJsonCount(4, 'data');
+    }
+
+    public function test_purchase_date_filter_preserves_store_scope_and_rejects_invalid_dates(): void
+    {
+        $this->loginRole('staff');
+        DB::table('tb_purchases')->where('id', 1)->update(['created_at' => '2026-12-04 12:00:00']);
+        DB::table('tb_purchases')->insert(['id' => 2, 'store_id' => 2, 'created_at' => '2026-12-04 12:00:00']);
+        $headers = ['X-Requested-With' => 'XMLHttpRequest'];
+        $response = $this->getJson(route('purchase.index', ['date' => '2026-12-04']), $headers)->assertOk();
+        $this->assertSame([1], array_column($response->json('data'), 'id'));
+        foreach (['invalid', '2026-02-30'] as $date) {
+            $this->getJson(route('purchase.index', ['date' => $date]), $headers)
+                ->assertUnprocessable()->assertJsonValidationErrors('date');
+        }
+    }
+
 }

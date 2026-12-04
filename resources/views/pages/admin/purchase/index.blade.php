@@ -19,6 +19,17 @@
     <hr />
     <div class="card">
         <div class="card-body">
+            <form method="GET" action="{{ route('purchase.index') }}" class="row g-2 align-items-end mb-3">
+                <div class="col-sm-4 col-md-3">
+                    <label for="purchase-date" class="form-label">Tanggal Pembelian</label>
+                    <input type="date" id="purchase-date" name="date" class="form-control"
+                           value="{{ $date ?? '' }}">
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-primary">Filter</button>
+                    <a href="{{ route('purchase.index') }}" class="btn btn-outline-secondary">Reset</a>
+                </div>
+            </form>
             <div class="table-responsive">
                 <table id="table-purchase" class="table table-striped table-bordered" style="width:100%">
                     <thead>
@@ -50,7 +61,12 @@
             $('#table-purchase').DataTable({
                 processing: true,
                 serverSide: true,
-                ajax: "{{ route('purchase.index') }}",
+                ajax: {
+                    url: "{{ route('purchase.index') }}",
+                    data: function (data) {
+                        data.date = @json($date ?? '');
+                    }
+                },
                 columns: [
                     {
                         data: null,
@@ -75,5 +91,3 @@
         });
     </script>
 @endsection
-
-sesuaikan untuk createnya pula

@@ -24,9 +24,12 @@ class TbPurchaseController extends Controller
      */
     public function index(Request $request)
     {
+        $request->validate(['date' => 'nullable|date_format:Y-m-d']);
+        $date = $request->input('date');
         $user = auth()->user();
         $isSuperadmin = strtolower((string) ($user?->roles)) === 'superadmin';
         $purchases = tb_purchase::with(relations: ['supplier','store','creator:id,name'])
+            ->when($date, fn ($query) => $query->whereDate('created_at', $date))
             ->when(!$isSuperadmin, function ($query) use ($user) {
                 $allowed = store_access_ids($user);
                 if (!empty($allowed)) {
@@ -63,7 +66,7 @@ class TbPurchaseController extends Controller
             ->rawColumns(['action'])
             ->make(true);
         }
-        return view('pages.admin.purchase.index');
+        return view('pages.admin.purchase.index', compact('date'));
     }
 
     /**
