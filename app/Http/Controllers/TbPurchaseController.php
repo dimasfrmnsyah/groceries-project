@@ -58,8 +58,11 @@ class TbPurchaseController extends Controller
                 return $purchase->creator?->name ?? '-';
             })
             ->addColumn('action', function ($purchase) {
-                return '<a href="'.route('purchase.show', $purchase->id).'" class="btn btn-sm btn-info me-1">Lihat</a>'
-                    .'<form action="'.route('purchase.destroy', $purchase->id).'" method="POST" class="d-inline" onsubmit="return confirm(\'Hapus pembelian ini?\')">'
+                $view = '<a href="'.route('purchase.show', $purchase->id).'" class="btn btn-sm btn-info me-1">Lihat</a>';
+                if (!$this->canDeletePurchase()) {
+                    return $view;
+                }
+                return $view.'<form action="'.route('purchase.destroy', $purchase->id).'" method="POST" class="d-inline" onsubmit="return confirm(\'Hapus pembelian ini?\')">'
                     .csrf_field().method_field('DELETE')
                     .'<button type="submit" class="btn btn-sm btn-danger">Hapus</button></form>';
             })
@@ -223,7 +226,7 @@ class TbPurchaseController extends Controller
      */
     public function destroy($id)
     {
-        $this->authorizePurchaseManager();
+        abort_unless($this->canDeletePurchase(), 403, 'Hanya admin yang boleh menghapus pembelian.');
         $purchase = tb_purchase::findOrFail($id);
         abort_unless(in_array((int) $purchase->store_id, store_access_ids(auth()->user()), true), 403);
 
@@ -290,13 +293,8 @@ class TbPurchaseController extends Controller
         );
     }
 
-    private function authorizePurchaseManager(): void
+    private function canDeletePurchase(): bool
     {
-        $role = strtolower((string) (auth()->user()?->roles ?? ''));
-        abort_unless(
-            in_array($role, ['superadmin', 'admin'], true),
-            403,
-            'Hanya admin atau superadmin yang boleh membuat pembelian.'
-        );
+        return strtolower(trim((string) (auth()->user()?->roles ?? ''))) === 'admin';
     }
 }

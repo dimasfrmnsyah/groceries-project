@@ -40,14 +40,18 @@ class PurchaseReadOnlyTest extends TestCase
         $this->actingAs($user);
     }
 
-    public function test_every_role_gets_view_and_delete_actions_instead_of_edit(): void
+    public function test_every_role_can_view_but_only_admin_gets_delete_action(): void
     {
         foreach (['superadmin', 'admin', 'staff', 'kasir', 'cashier', 'custom-role'] as $role) {
             $this->loginRole($role);
             $response = $this->getJson(route('purchase.index'), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk();
             $action = $response->json('data.0.action');
             $this->assertStringContainsString('>Lihat</a>', $action);
-            $this->assertStringContainsString('>Hapus</button>', $action);
+            if ($role === 'admin') {
+                $this->assertStringContainsString('>Hapus</button>', $action);
+            } else {
+                $this->assertStringNotContainsString('>Hapus</button>', $action);
+            }
             $this->assertStringNotContainsString('>Edit</a>', $action);
         }
     }
@@ -114,6 +118,25 @@ class PurchaseReadOnlyTest extends TestCase
             $this->getJson(route('purchase.index', ['date' => $date]), $headers)
                 ->assertUnprocessable()->assertJsonValidationErrors('date');
         }
+    }
+
+    public function test_only_admin_can_delete_purchases(): void
+    {
+        foreach (['superadmin', 'staff', 'kasir', 'cashier', 'custom-role'] as $role) {
+            $this->loginRole($role);
+            $this->deleteJson(route('purchase.destroy', 1))->assertForbidden();
+            $this->assertNull(DB::table('tb_purchases')->value('deleted_at'));
+            $this->assertNull(DB::table('tb_incoming_goods')->value('deleted_at'));
+        }
+        // An empty purchase avoids unrelated stock movement rules in this access test.
+        DB::table('tb_purchases')->insert(['id' => 2, 'store_id' => 1, 'total_price' => 0]);
+        DB::statement('ALTER TABLE tb_purchases ADD COLUMN updated_at TEXT');
+        DB::statement('ALTER TABLE tb_incoming_goods ADD COLUMN updated_at TEXT');
+        $this->loginRole('admin', 2);
+        $this->deleteJson(route('purchase.destroy', 2))->assertForbidden();
+        $this->loginRole('admin');
+        $this->delete(route('purchase.destroy', 2))->assertRedirect(route('purchase.index'))->assertSessionHas('success');
+        $this->assertNotNull(DB::table('tb_purchases')->where('id', 2)->value('deleted_at'));
     }
 
 }
